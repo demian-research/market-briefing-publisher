@@ -1,0 +1,26 @@
+name: 시황 게시
+
+# 시험 게시가 끝날 때까지는 손으로만 돌린다. 끝나면 아래 두 줄의 # 을 지워 5분마다 돌린다.
+on:
+  workflow_dispatch:
+#  schedule:
+#    - cron: "3-58/5 * * * *"
+
+permissions:
+  contents: read
+
+concurrency: # 앞 실행이 안 끝났으면 기다린다 (중복 게시 방지)
+  group: post
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 post.py
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATA_SOURCE_ID: ${{ secrets.NOTION_DATA_SOURCE_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
