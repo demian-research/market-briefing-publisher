@@ -175,6 +175,8 @@ def read_body(block_id, depth=0):
             raise Stop(f"[validate] 본문: 지원 안 하는 블록({kind})")
         heading = kind.startswith("heading")
         found = html_lines(block[kind]["rich_text"], heading)
+        if kind == "quote":
+            found = [f"<blockquote>{line}</blockquote>" if line else "" for line in found]
         number = number + 1 if kind == "numbered_list_item" else 0
         if kind in ("bulleted_list_item", "numbered_list_item", "to_do"):
             found[0] = "  " * depth + (f"{number}. " if number else "· ") + found[0]
@@ -263,6 +265,7 @@ def split(message):
         if parts[-1] and size(parts[-1] + gap + piece) > LIMIT:
             parts.append("")
         parts[-1] += (gap if parts[-1] else "") + piece
+    parts = [p.replace("</blockquote>\n<blockquote>", "\n") for p in parts]  # 이어진 인용은 상자 하나로
     if len(parts) > 1:
         parts = [f"{p}\n({i}/{len(parts)})" for i, p in enumerate(parts, 1)]
     return parts

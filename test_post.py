@@ -135,6 +135,12 @@ class PostTest(unittest.TestCase):
             self.go(f)
             self.assertIn("\n\n" + want, f.sent[0])
 
+    def test_인용은_상자_하나로(self):
+        f = Fake({}, body=[block("heading_2", "지수"), block("paragraph", "코스피 | 1"), block("quote", "시가 <1>\n고점"),
+                           block("quote", "상승 2개"), block("heading_2", "환율"), block("paragraph", "원·달러")])
+        self.go(f)
+        self.assertIn("<b>지수</b>\n코스피 | 1\n<blockquote>시가 &lt;1&gt;\n고점\n상승 2개</blockquote>\n\n<b>환율</b>\n원·달러", f.sent[0])
+
     def test_주간은_3일까지(self):
         f = Fake({"type": "weekly", "published_at": "2026-12-21T09:00:00+09:00"})
         self.go(f)
