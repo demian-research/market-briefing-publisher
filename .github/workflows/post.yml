@@ -4,7 +4,7 @@ name: 시황 게시
 on:
   workflow_dispatch:
   schedule:
-    - cron: "3-58/5 * * * *"
+    - cron: "2-57/5 * * * *"
 
 permissions:
   contents: read
