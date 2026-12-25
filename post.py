@@ -25,8 +25,8 @@ KST = timezone(timedelta(hours=9))
 KEYS = ("NOTION_TOKEN", "NOTION_DATA_SOURCE_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHANNEL_ID")
 TYPES = {"kr_close", "us_close", "weekly", "event_alert"}  # lecture_note 는 게시 안 함
 MARKETS = {"KR", "US", "GLOBAL"}
-COLUMNS = ("title", "type", "market", "published_at", "summary", "key_numbers", "card_headline",
-           "card_bullets", "source_links", "status", "telegram_message_id")
+COLUMNS = ("title", "type", "market", "published_at", "card_headline", "card_bullets", "source_links", "status",
+           "telegram_message_id")
 MAX_AGE = timedelta(hours=12)
 MAX_AGE_WEEKLY = timedelta(days=3)
 STUCK = timedelta(minutes=30)
@@ -141,31 +141,46 @@ def lines(text):
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
+def bold(text):
+    return f"<b>{html.escape(text, quote=False)}</b>"
+
+
+def seen(line):
+    """HTML 한 줄 → 눈에 보이는 글자."""
+    return html.unescape(re.sub(r"<[^>]+>", "", line))
+
+
+def html_lines(parts, heading):
+    """노션 글 조각 → HTML 줄 목록. 줄 안의 굵은 글씨를 살린다."""
+    out = [""]
+    for p in parts:
+        strong = heading or p.get("annotations", {}).get("bold")
+        for i, text in enumerate(p["plain_text"].split("\n")):
+            if i:
+                out.append("")
+            if text:
+                out[-1] += bold(text) if strong else html.escape(text, quote=False)
+    return [line if seen(line).strip() else "" for line in out]
+
+
 def read_body(block_id, depth=0):
-    """페이지 블록 → [(글, 굵게)]. 이어진 목록은 한 문단으로 묶는다."""
-    out, number, in_list = [], 0, False
+    """페이지 블록 → HTML 줄 목록. 줄은 붙이고, 제목 블록·빈 문단·구분선 앞에서만 한 줄 띄운다."""
+    out, number = [], 0
     for block in notion_list("GET", f"/blocks/{block_id}/children"):
         kind = block["type"]
         if kind == "divider":
-            in_list = False
+            out.append("")
             continue
         if "rich_text" not in block.get(kind, {}):
             raise Stop(f"[validate] 본문: 지원 안 하는 블록({kind})")
-        text = plain(block[kind]["rich_text"]).strip()
+        heading = kind.startswith("heading")
+        found = html_lines(block[kind]["rich_text"], heading)
         number = number + 1 if kind == "numbered_list_item" else 0
-        is_item = kind in ("bulleted_list_item", "numbered_list_item", "to_do")
-        if is_item:
-            text = "  " * depth + (f"{number}. " if number else "· ") + text
-        children = read_body(block["id"], depth + 1) if block.get("has_children") else []
-        if is_item:
-            text = "\n".join([text, *(t for t, _ in children)])
-            children = []
-        if is_item and in_list:
-            out[-1] = (out[-1][0] + "\n" + text, False)
-        elif text:
-            out.append((text, kind.startswith("heading")))
-        out += children
-        in_list = is_item
+        if kind in ("bulleted_list_item", "numbered_list_item", "to_do"):
+            found[0] = "  " * depth + (f"{number}. " if number else "· ") + found[0]
+        out += [""] * heading + found
+        if block.get("has_children"):
+            out += read_body(block["id"], depth + 1)
     return out
 
 
@@ -191,24 +206,15 @@ def read_row(row, now):
         bad("type", f"게시 대상이 아님({kind or '빈칸'})")
     if market not in MARKETS:
         bad("market", "KR·US·GLOBAL 중 하나여야 함")
-    title, summary = value(row, "title"), value(row, "summary")
+    title = value(row, "title")
     if not title:
         bad("title", "빈칸")
-    if not summary:
-        bad("summary", "빈칸")
 
     when = published(row)
     if when > now + timedelta(minutes=10):
         bad("published_at", "아직 오지 않은 시각")
     if now - when > (MAX_AGE_WEEKLY if kind == "weekly" else MAX_AGE):
         bad("published_at", "너무 오래된 글(12시간, weekly 는 3일)")
-
-    numbers = []
-    for line in lines(value(row, "key_numbers")):
-        cells = [c.strip() for c in line.split("|")]
-        if len(cells) not in (2, 3) or not all(cells):
-            bad("key_numbers", "한 줄에 «이름 | 값 | 변화» 로 적어야 함")
-        numbers.append(f"{cells[0]} {cells[1]}" + (f" ({cells[2]})" if len(cells) == 3 else ""))
 
     sources = lines(value(row, "source_links"))
     if not sources or not all(re.fullmatch(r"https?://\S+", s) for s in sources):
@@ -221,44 +227,43 @@ def read_row(row, now):
         bad("card_headline·card_bullets", "카드 제목과, 한 줄에 하나씩 항목 1~5개가 있어야 함")
 
     body = read_body(row["id"])
-    if not body:
+    text = "\n".join(map(seen, body))
+    if not text.strip():
         bad("본문", "빈칸")
-    if any("\\n" in t or re.search(r"^\$?#{1,4} ", t, re.M) for t, _ in body):
-        bad("본문", "\\n 이나 ## 이 글자 그대로 들어 있음(노션 블록으로 다시 넣어야 함)")
+    if "\\n" in text or "**" in text or re.search(r"^\$?#{1,4} ", text, re.M):
+        bad("본문", "\\n · ## · ** 이 글자 그대로 들어 있음(노션 블록·굵게로 다시 넣어야 함)")
 
-    normal = " ".join(" ".join(t for t, _ in body).split())
-    digest = hashlib.sha256("\n".join([kind, when.isoformat(), title, normal]).encode()).hexdigest()
+    digest = hashlib.sha256("\n".join([kind, when.isoformat(), title, " ".join(text.split())]).encode()).hexdigest()
+    links = " · ".join(f'<a href="{html.escape(s)}">{urllib.parse.urlsplit(s).netloc.removeprefix("www.")}</a>' for s in sources)
     footer = f"기준: {when:%Y-%m-%d %H:%M} KST · 정보 제공 목적이며 투자 권유가 아닙니다."
-    paragraphs = [(title, True), (summary, False), ("\n".join(numbers), False), *body,
-                  ("출처: " + "\n".join(sources), False), (footer, False)]
-    return kind, digest, split([p for p in paragraphs if p[0]])
+    message = "\n".join([bold(title), "", *body, "", f"출처: {links}", footer])
+    return kind, digest, split(re.sub(r"\n{3,}", "\n\n", message))
 
 
-def size(text):
-    return len(text.encode("utf-16-le")) // 2  # 텔레그램이 세는 방식
+def size(line):
+    return len(seen(line).encode("utf-16-le")) // 2  # 텔레그램이 세는 방식
 
 
-def split(paragraphs):
-    """문단 경계에서 나눈다. 한 문단이 한도를 넘으면 줄, 그래도 넘으면 글자 수로 자른다."""
-    pieces = []  # (앞에 붙일 구분, 글, 굵게)
-    for text, bold in paragraphs:
-        if size(text) <= LIMIT:
-            pieces.append(("\n\n", text, bold))
+def split(message):
+    """빈 줄에서 나눈다. 한 덩어리가 한도를 넘으면 줄, 그래도 넘으면 글자 수로 자른다."""
+    pieces = []  # (앞에 붙일 구분, 글)
+    for section in message.split("\n\n"):
+        if size(section) <= LIMIT:
+            pieces.append(("\n\n", section))
             continue
         first = "\n\n"
-        for line in text.split("\n"):
-            for i in range(0, len(line), LIMIT // 2):
-                pieces.append((first if i == 0 else "", line[i:i + LIMIT // 2], bold))
+        for line in section.split("\n"):
+            text = seen(line)
+            cuts = [line] if size(line) <= LIMIT else [
+                html.escape(text[i:i + LIMIT // 2], quote=False) for i in range(0, len(text), LIMIT // 2)]
+            for i, piece in enumerate(cuts):
+                pieces.append((first if i == 0 else "", piece))
                 first = "\n"
-    parts, used = [""], 0
-    for gap, text, bold in pieces:
-        if used and used + len(gap) + size(text) > LIMIT:
+    parts = [""]
+    for gap, piece in pieces:
+        if parts[-1] and size(parts[-1] + gap + piece) > LIMIT:
             parts.append("")
-            used = 0
-        safe = html.escape(text, quote=False)
-        gap = gap if used else ""
-        parts[-1] += gap + (f"<b>{safe}</b>" if bold else safe)
-        used += len(gap) + size(text)
+        parts[-1] += (gap if parts[-1] else "") + piece
     if len(parts) > 1:
         parts = [f"{p}\n({i}/{len(parts)})" for i, p in enumerate(parts, 1)]
     return parts

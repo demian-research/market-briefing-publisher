@@ -12,13 +12,14 @@ import post
 NOW = datetime(2026, 12, 23, 16, 0, tzinfo=post.KST)
 GOOD = dict(
     title="12월 23일 국장 마감", type="kr_close", market="KR", published_at="2026-12-23T15:40:00.000+09:00",
-    summary="외국인이 팔았다 <S&P>", key_numbers="코스피 | 5,010.04 | -2.36%\n환율 | 1,400원", card_headline="",
-    card_bullets="", source_links="https://example.com/1", status="approved", telegram_message_id="",
+    card_headline="", card_bullets="", source_links="https://www.example.com/1?a=1&b=2\nhttps://news.kr/2", status="approved", telegram_message_id="",
     content_hash="", error_log="")
 
 
 def block(kind, text, children=None):
-    return {"id": f"b{id(text)}", "type": kind, kind: {"rich_text": [{"plain_text": text}]},
+    """text 의 **글** 은 노션의 굵은 글씨로 바꾼다."""
+    parts = [{"plain_text": p, "annotations": {"bold": i % 2 == 1}} for i, p in enumerate(text.split("**")) if p]
+    return {"id": f"b{id(text)}", "type": kind, kind: {"rich_text": parts},
             "has_children": bool(children), "kids": children or []}
 
 
@@ -87,9 +88,9 @@ class PostTest(unittest.TestCase):
         self.go(f), self.go(f)
         self.assertEqual(len(f.sent), 1)
         self.assertEqual((f.rows["row0"]["status"], f.rows["row0"]["telegram_message_id"]), ("done", "101/1"))
-        self.assertEqual(f.sent[0], "<b>12월 23일 국장 마감</b>\n\n외국인이 팔았다 &lt;S&amp;P&gt;\n\n"
-                         "코스피 5,010.04 (-2.36%)\n환율 1,400원\n\n<b>요약</b>\n\n· 하나\n· 둘\n\n"
-                         "출처: https://example.com/1\n\n기준: 2026-12-23 15:40 KST · 정보 제공 목적이며 투자 권유가 아닙니다.")
+        self.assertEqual(f.sent[0], "<b>12월 23일 국장 마감</b>\n\n<b>요약</b>\n· 하나\n· 둘\n\n"
+                         '출처: <a href="https://www.example.com/1?a=1&amp;b=2">example.com</a> · <a href="https://news.kr/2">news.kr</a>\n'
+                         "기준: 2026-12-23 15:40 KST · 정보 제공 목적이며 투자 권유가 아닙니다.")
 
     def test_draft_는_안_나감(self):
         f = Fake({"status": "draft"}, {"status": "failed"})
@@ -99,8 +100,8 @@ class PostTest(unittest.TestCase):
     def test_검증_실패는_그_행만_멈춤(self):
         bad = [{"type": "lecture_note"}, {"source_links": ""}, {"source_links": '["https://a.com"]'},
                {"published_at": ""}, {"published_at": "2026-12-23"}, {"published_at": "2026-12-23T15:40:00.000Z"},
-               {"published_at": "2026-12-23T03:00:00.000+09:00"}, {"key_numbers": '{"KOSPI":"1"}'},
-               {"card_headline": "가" * 21}, {"type": "event_alert"}, {"market": ""}, {"summary": ""}]
+               {"published_at": "2026-12-23T03:00:00.000+09:00"},
+               {"card_headline": "가" * 21}, {"type": "event_alert"}, {"market": ""}]
         f = Fake(*bad, {})
         self.assertEqual(self.go(f), len(bad))
         self.assertEqual(len(f.sent), 1)
@@ -113,6 +114,27 @@ class PostTest(unittest.TestCase):
         f = Fake({}, body=[block("paragraph", "$## 핵심 요약\\n본문\\n")])
         self.go(f)
         self.assertEqual((f.sent, f.rows["row0"]["status"]), ([], "failed"))
+
+    def test_별표가_글자로_남은_본문은_막음(self):
+        raw = block("paragraph", "x")
+        raw["paragraph"]["rich_text"] = [{"plain_text": "**지수**"}]
+        f = Fake({}, body=[raw])
+        self.go(f)
+        self.assertEqual((f.sent, f.rows["row0"]["status"]), ([], "failed"))
+
+    def test_양식대로_줄은_붙고_소제목_앞만_띄움(self):
+        want = ("<b>주도 섹터</b>\n<b>자동차·로봇</b>\n현대차 +5.06% &lt;S&amp;P&gt;\n<b>반도체</b>\n삼성전자 +1.60%\n\n"
+                "<b>환율</b>\n원·달러　1,335.4원　🔵 -3.5원\n\n출처")
+        one_by_one = [block("heading_2", "주도 섹터"), block("paragraph", "**자동차·로봇**"), block("paragraph", "현대차 +5.06% <S&P>"),
+                      block("paragraph", "**반도체**"), block("paragraph", "삼성전자 +1.60%"), block("paragraph", ""),
+                      block("heading_2", "환율"), block("paragraph", "원·달러　1,335.4원　🔵 -3.5원")]
+        in_one = [block("heading_2", "주도 섹터"),
+                  block("paragraph", "**자동차·로봇**\n현대차 +5.06% <S&P>\n**반도체**\n삼성전자 +1.60%"),
+                  block("heading_2", "환율"), block("paragraph", "원·달러　1,335.4원　🔵 -3.5원")]
+        for body in (one_by_one, in_one):
+            f = Fake({}, body=body)
+            self.go(f)
+            self.assertIn("\n\n" + want, f.sent[0])
 
     def test_주간은_3일까지(self):
         f = Fake({"type": "weekly", "published_at": "2026-12-21T09:00:00+09:00"})
@@ -169,8 +191,8 @@ class PostTest(unittest.TestCase):
 
     def test_긴_글은_한도_안에서_글자_안_잃음(self):
         text = "".join(chr(0xAC00 + i % 5000) for i in range(9000)) + "😀" * 3000
-        parts = post.split([("제목", True), (text, False)])
-        self.assertTrue(all(post.size(re.sub("</?b>", "", p)) <= 4096 for p in parts))
+        parts = post.split("<b>제목</b>\n\n" + text)
+        self.assertTrue(all(post.size(p) <= 4096 for p in parts))
         joined = "".join(re.sub(r"\n\(\d/\d\)$", "", p) for p in parts)
         self.assertEqual(joined.replace("<b>제목</b>", "").replace("\n", ""), text)
 
