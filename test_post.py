@@ -89,7 +89,6 @@ class PostTest(unittest.TestCase):
         self.assertEqual(len(f.sent), 1)
         self.assertEqual((f.rows["row0"]["status"], f.rows["row0"]["telegram_message_id"]), ("done", "101/1"))
         self.assertEqual(f.sent[0], "<b>12월 23일 국장 마감</b>\n\n<b>요약</b>\n· 하나\n· 둘\n\n"
-                         '출처: <a href="https://www.example.com/1?a=1&amp;b=2">example.com</a> · <a href="https://news.kr/2">news.kr</a>\n'
                          "기준: 2026-12-23 15:40 KST · 정보 제공 목적이며 투자 권유가 아닙니다.")
 
     def test_draft_는_안_나감(self):
@@ -124,7 +123,7 @@ class PostTest(unittest.TestCase):
 
     def test_양식대로_줄은_붙고_소제목_앞만_띄움(self):
         want = ("<b>주도 섹터</b>\n<b>자동차·로봇</b>\n현대차 +5.06% &lt;S&amp;P&gt;\n<b>반도체</b>\n삼성전자 +1.60%\n\n"
-                "<b>환율</b>\n원·달러　1,335.4원　🔵 -3.5원\n\n출처")
+                "<b>환율</b>\n원·달러　1,335.4원　🔵 -3.5원\n\n기준")
         one_by_one = [block("heading_2", "주도 섹터"), block("paragraph", "**자동차·로봇**"), block("paragraph", "현대차 +5.06% <S&P>"),
                       block("paragraph", "**반도체**"), block("paragraph", "삼성전자 +1.60%"), block("paragraph", ""),
                       block("heading_2", "환율"), block("paragraph", "원·달러　1,335.4원　🔵 -3.5원")]

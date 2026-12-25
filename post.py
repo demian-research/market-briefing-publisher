@@ -234,9 +234,8 @@ def read_row(row, now):
         bad("본문", "\\n · ## · ** 이 글자 그대로 들어 있음(노션 블록·굵게로 다시 넣어야 함)")
 
     digest = hashlib.sha256("\n".join([kind, when.isoformat(), title, " ".join(text.split())]).encode()).hexdigest()
-    links = " · ".join(f'<a href="{html.escape(s)}">{urllib.parse.urlsplit(s).netloc.removeprefix("www.")}</a>' for s in sources)
     footer = f"기준: {when:%Y-%m-%d %H:%M} KST · 정보 제공 목적이며 투자 권유가 아닙니다."
-    message = "\n".join([bold(title), "", *body, "", f"출처: {links}", footer])
+    message = "\n".join([bold(title), "", *body, "", footer])
     return kind, digest, split(re.sub(r"\n{3,}", "\n\n", message))
 
 
