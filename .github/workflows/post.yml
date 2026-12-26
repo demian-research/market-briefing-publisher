@@ -24,3 +24,47 @@ jobs:
           NOTION_DATA_SOURCE_ID: ${{ secrets.NOTION_DATA_SOURCE_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+
+  card: # 인스타 카드를 그려 cards 가지에 두고 노션에 주소를 적는다. 텔레그램이 실패해도 돈다. 게시는 안 한다.
+    needs: post
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      CARD_BASE: https://raw.githubusercontent.com/${{ github.repository }}/cards
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: check
+        run: python3 card_run.py check
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATA_SOURCE_ID: ${{ secrets.NOTION_DATA_SOURCE_ID }}
+      - id: build
+        if: steps.check.outputs.work == '1'
+        run: python3 card_run.py build
+      - if: steps.build.outputs.built == '1'
+        run: pip install -q playwright && playwright install --with-deps chromium
+      - id: draw
+        if: steps.build.outputs.built == '1'
+        run: python3 card_run.py draw
+      - if: steps.draw.outputs.drawn == '1'
+        run: | # 최근 40벌만 남기고 한 커밋으로 덮어쓴다
+          git init -q -b cards pub && cd pub
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin cards; then git read-tree -u --reset FETCH_HEAD; fi
+          cp -r ../card_out/. .
+          ls -d 20*/ | sort | head -n -40 | xargs -r rm -rf
+          git add -A && git commit -q -m "인스타 카드" && git push -q -f origin cards
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.check.outputs.work == '1'
+        run: python3 card_run.py report
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATA_SOURCE_ID: ${{ secrets.NOTION_DATA_SOURCE_ID }}
