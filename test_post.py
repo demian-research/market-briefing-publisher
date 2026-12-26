@@ -140,11 +140,6 @@ class PostTest(unittest.TestCase):
         self.go(f)
         self.assertIn("<b>지수</b>\n코스피 | 1\n<blockquote>시가 &lt;1&gt;\n고점\n상승 2개</blockquote>\n\n<b>환율</b>\n원·달러", f.sent[0])
 
-    def test_코드_블록은_고정폭_상자_하나로(self):
-        f = Fake({}, body=[block("heading_2", "종목"), block("code", "+2.34%  애플\n-6.19%  **A<D**"), block("paragraph", "설명")])
-        self.go(f)
-        self.assertTrue(f.sent[0].endswith("<b>종목</b>\n<pre>+2.34%  애플\n-6.19%  A&lt;D</pre>\n설명"), f.sent[0])
-
     def test_주간은_3일까지(self):
         f = Fake({"type": "weekly", "published_at": "2026-12-21T09:00:00+09:00"})
         self.go(f)

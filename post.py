@@ -177,8 +177,6 @@ def read_body(block_id, depth=0):
         found = html_lines(block[kind]["rich_text"], heading)
         if kind == "quote":
             found = [f"<blockquote>{line}</blockquote>" if line else "" for line in found]
-        if kind == "code":  # 고정폭. 안에는 굵은 글씨를 못 넣는다
-            found = [f"<pre>{html.escape(seen(line), quote=False)}</pre>" if line else "" for line in found]
         number = number + 1 if kind == "numbered_list_item" else 0
         if kind in ("bulleted_list_item", "numbered_list_item", "to_do"):
             found[0] = "  " * depth + (f"{number}. " if number else "· ") + found[0]
@@ -266,8 +264,7 @@ def split(message):
         if parts[-1] and size(parts[-1] + gap + piece) > LIMIT:
             parts.append("")
         parts[-1] += (gap if parts[-1] else "") + piece
-    for tag in ("blockquote", "pre"):  # 이어진 인용·고정폭 줄은 상자 하나로
-        parts = [p.replace(f"</{tag}>\n<{tag}>", "\n") for p in parts]
+    parts = [p.replace("</blockquote>\n<blockquote>", "\n") for p in parts]  # 이어진 인용은 상자 하나로
     if len(parts) > 1:
         parts = [f"{p}\n({i}/{len(parts)})" for i, p in enumerate(parts, 1)]
     return parts
