@@ -407,7 +407,8 @@ def logo(code):
         return None
 
 
-def make(body, card_text, day, folder):
+def build(body, card_text, day):
+    """글과 시세로 카드 HTML 을 만든다(브라우저 없이)."""
     card, (numbers, flows) = read_card_text(card_text), read_numbers(body)
     codes = list(dict.fromkeys([s[2] for s in card["종목"]] + ([card["이벤트종목"][1]] if "이벤트종목" in card else [])))
     with ThreadPoolExecutor(4) as pool:
@@ -416,7 +417,11 @@ def make(body, card_text, day, folder):
     check(card, numbers, k, bars)
     sold = flows[2][1] < 0 and "외국인" in " ".join([*card["시황"], card.get("하락 요인", "")])  # 외국인 매도가 이유인 날만
     foreign = foreign_days(day, flows[2][1]) if sold else None
-    return draw(pages(day, card, numbers, flows, k, bars, logos, foreign), folder)
+    return pages(day, card, numbers, flows, k, bars, logos, foreign)
+
+
+def make(body, card_text, day, folder):
+    return draw(build(body, card_text, day), folder)
 
 
 if __name__ == "__main__":
