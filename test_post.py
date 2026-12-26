@@ -88,8 +88,7 @@ class PostTest(unittest.TestCase):
         self.go(f), self.go(f)
         self.assertEqual(len(f.sent), 1)
         self.assertEqual((f.rows["row0"]["status"], f.rows["row0"]["telegram_message_id"]), ("done", "101/1"))
-        self.assertEqual(f.sent[0], "<b>12월 23일 국장 마감</b>\n\n<b>요약</b>\n· 하나\n· 둘\n\n"
-                         "정보 제공 목적이며 투자 권유가 아닙니다.")
+        self.assertEqual(f.sent[0], "<b>12월 23일 국장 마감</b>\n\n<b>요약</b>\n· 하나\n· 둘")
 
     def test_draft_는_안_나감(self):
         f = Fake({"status": "draft"}, {"status": "failed"})
@@ -123,7 +122,7 @@ class PostTest(unittest.TestCase):
 
     def test_양식대로_줄은_붙고_소제목_앞만_띄움(self):
         want = ("<b>주도 섹터</b>\n<b>자동차·로봇</b>\n현대차 +5.06% &lt;S&amp;P&gt;\n<b>반도체</b>\n삼성전자 +1.60%\n\n"
-                "<b>환율</b>\n원·달러　1,335.4원　🔵 -3.5원\n\n정보 제공")
+                "<b>환율</b>\n원·달러　1,335.4원　🔵 -3.5원")
         one_by_one = [block("heading_2", "주도 섹터"), block("paragraph", "**자동차·로봇**"), block("paragraph", "현대차 +5.06% <S&P>"),
                       block("paragraph", "**반도체**"), block("paragraph", "삼성전자 +1.60%"), block("paragraph", ""),
                       block("heading_2", "환율"), block("paragraph", "원·달러　1,335.4원　🔵 -3.5원")]
@@ -133,7 +132,7 @@ class PostTest(unittest.TestCase):
         for body in (one_by_one, in_one):
             f = Fake({}, body=body)
             self.go(f)
-            self.assertIn("\n\n" + want, f.sent[0])
+            self.assertTrue(f.sent[0].endswith("\n\n" + want))
 
     def test_인용은_상자_하나로(self):
         f = Fake({}, body=[block("heading_2", "지수"), block("paragraph", "코스피 | 1"), block("quote", "시가 <1>\n고점"),

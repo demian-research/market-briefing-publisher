@@ -236,8 +236,7 @@ def read_row(row, now):
         bad("본문", "\\n · ## · ** 이 글자 그대로 들어 있음(노션 블록·굵게로 다시 넣어야 함)")
 
     digest = hashlib.sha256("\n".join([kind, when.isoformat(), title, " ".join(text.split())]).encode()).hexdigest()
-    footer = "정보 제공 목적이며 투자 권유가 아닙니다."
-    message = "\n".join([bold(title), "", *body, "", footer])
+    message = "\n".join([bold(title), "", *body]).rstrip()
     return kind, digest, split(re.sub(r"\n{3,}", "\n\n", message))
 
 
