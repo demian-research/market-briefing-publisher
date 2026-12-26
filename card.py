@@ -1,4 +1,4 @@
-"""뮤즈가 노션에 쓴 국장 마감 글(본문 + card_bullets)로 인스타 카드 5~6장을 그린다.
+"""뮤즈가 노션에 쓴 국장 마감 글(본문 + card_bullets)로 인스타 카드 4~6장을 그린다.
 
 python card.py 본문.txt 카드문구.txt 2026-12-24 결과폴더
 숫자는 네이버·야후 시세와 맞춰 보고, 다르면 Stop 으로 멈춘다(카드를 만들지 않음).
@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 PHOTOS = "여의도 반도체 자동차 배터리 은행 조선 에너지 AI 로봇 의료 건설 금 환율 금리".split()
-TITLES = ("표지", "수급", "섹터", "이벤트", "시황")
+TITLES = ("표지", "수급", "섹터", "강약", "이벤트", "시황")  # 섹터·강약은 하나만, 둘 다 없으면 그 장을 뺀다
 SHORT = {"상승 요인": 20, "하락 요인": 20, "지수 방어": 20, "관전 포인트": 18}
 NAVY, GOLD, CREAM = "#12203A", "#E8AE3C", "#F3E9D6"
 DIM, LINE, UP, DOWN = "#B9C3D5", "rgba(255,255,255,.2)", "#FF857A", "#8DBBFF"
@@ -35,7 +35,7 @@ def read_card_text(text):
             ok = ok and len(v) == 1 and len(v[0]) <= SHORT[key]
             card[key] = v[0] if v else ""
         elif key == "종목":
-            ok = ok and len(v) == 4 and bool(re.fullmatch(r"\d{6}", v[2]) and re.fullmatch(r"[+-]?\d+\.\d\d%", v[3]))
+            ok = ok and len(v) == 4 and len(v[0]) <= 16 and bool(re.fullmatch(r"\d{6}", v[2]) and re.fullmatch(r"[+-]?\d+\.\d\d%", v[3]))
             card[key].append(v)
         elif key == "이벤트종목":
             ok = ok and len(v) == 2 and bool(re.fullmatch(r"\d{6}", v[1]))
@@ -51,8 +51,14 @@ def read_card_text(text):
             ok = False
         if not ok:
             bad.append(line)
-    missing = [k for k in ("표지", "수급", "섹터", "시황", "관전 포인트") if k not in card]
-    missing += [k for k in ("종목", "일정") if not card[k]]
+    missing = [k for k in ("표지", "수급", "시황", "관전 포인트") if k not in card]
+    missing += [] if card["일정"] else ["일정"]
+    if "섹터" in card and "강약" in card:
+        bad.append("섹터와 강약은 하루에 하나만")
+    if bool(card["종목"]) != ("섹터" in card or "강약" in card):
+        missing.append("종목 줄은 섹터나 강약 제목과 같이 있어야 함")
+    if "섹터" in card and len({s[0] for s in card["종목"]}) > 3:
+        bad.append("주도 섹터는 업종 3개까지(더 많으면 강약으로)")
     if ("이벤트" in card) != ("이벤트종목" in card):
         missing.append("이벤트와 이벤트종목은 둘 다 있거나 둘 다 없어야 함")
     if card["종목"] and len(card["종목"]) != 6:
@@ -114,13 +120,13 @@ def kospi(day):
 
 
 def foreign_days(day, today):
-    """최근 10거래일 코스피 외국인 순매수(억원). 오늘 값은 뮤즈 글의 숫자를 쓴다(수급 카드와 같게)."""
+    """최근 20거래일 코스피 외국인 순매수(억원). 오늘 값은 뮤즈 글의 숫자를 쓴다(수급 카드와 같게)."""
     rows = get("https://stock.naver.com/api/domestic/market/trend/daily?tradeType=KRX&marketType=KOSPI"
-               f"&bizdate={day:%Y%m%d}&startIdx=0&pageSize=15")["content"]
+               f"&bizdate={day:%Y%m%d}&startIdx=0&pageSize=25")["content"]
     past = [(datetime.strptime(r["bizdate"], "%Y%m%d").date(),
              sum(int(a["diffValue"]) for a in r["netAmounts"] if a["investorGubun"] in ("9000", "9001")) / 1e8) for r in rows]
-    past = sorted(v for v in past if v[0] < day)[-9:]
-    if len(past) < 9:
+    past = sorted(v for v in past if v[0] < day)[-19:]
+    if len(past) < 19:
         raise Stop("[시세] 외국인 날짜별 순매수가 모자람")
     return [*past, (day, today)]
 
@@ -263,18 +269,34 @@ def candles(bars):
     return svg(920, 540, x, 32).replace(f'fill="{DIM}"', 'fill="#D5DCE8" style="font-weight:600"', 1)
 
 
-def foreign_bars(days, h):
-    up, down = max([v for _, v in days] + [0]), max([-v for _, v in days] + [0])
-    k = (h - 66) / (up + down or 1)
-    zero, w, x = 12 + up * k, 920 / len(days), ""
-    for i, (day, v) in enumerate(days):
-        cx, last, size = w * (i + .5), i == len(days) - 1, max(abs(v) * k, 3)
-        top = zero - size if v > 0 else zero
-        x += (f'<rect x="{cx - 29:.0f}" y="{top:.0f}" width="58" height="{size:.0f}" fill="{UP if v > 0 else DOWN}" '
-              f'opacity="{1 if last else .5}"/>')
-        x += (f'<text x="{cx:.0f}" y="{h - 4}" text-anchor="middle" font-size="26" fill="{"#fff" if last else DIM}">'
-              f'{day.month}/{day.day}</text>')
-    return svg(920, h, x + f'<line x2="920" y1="{zero:.0f}" y2="{zero:.0f}" stroke="{DIM}" stroke-width="2"/>')
+def won(v):
+    """억원 숫자 → «-8조 1,234억»"""
+    jo, eok = divmod(round(abs(v)), 10000)
+    return ("-" if v < 0 else "+") + (f"{jo}조 " if jo else "") + f"{eok:,}억"
+
+
+def foreign_line(days, h):
+    """날짜별 순매수를 쌓은 누적선. 0 에서 시작한다."""
+    total, sums = 0, [0]
+    for _, v in days:
+        total += v
+        sums.append(total)
+    top, low, col = max(sums), min(sums), UP if total > 0 else DOWN
+    x, y = lambda i: i * 800 / len(days), lambda v: 14 + (top - v) / (top - low or 1) * (h - 76)
+    step = next(s * 10000 for s in (.1, .2, .5, 1, 2, 5, 10, 20, 50) if (top - low) / (s * 10000) < 4)  # 눈금 2~4개
+    ticks = [i * step for i in range(-4, 5) if low <= i * step <= top]
+    axis = "".join(f'<text x="920" y="{y(v) + 10:.1f}" text-anchor="end" font-size="28" fill="{"#fff" if v == 0 else "#D5DCE8"}">'
+                   + (minus(f"{v / 10000:+g}조") if v else "0") + "</text>"
+                   + (f'<line x2="822" y1="{y(v):.1f}" y2="{y(v):.1f}" stroke="{LINE}" stroke-width="2"/>' if v else "") for v in ticks)
+    line = " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in enumerate(sums))
+    dates = "".join(f'<text x="{x(i + 1):.0f}" y="{h - 4}" text-anchor="{a}" font-size="27">{days[i][0].month}/{days[i][0].day}</text>'
+                    for i, a in ((0, "start"), (len(days) // 2, "middle"), (len(days) - 1, "end")))
+    return total, svg(920, h, f'<defs><linearGradient id="f" x2="0" y2="1"><stop stop-color="{col}" stop-opacity=".04"/>'
+                      f'<stop offset="1" stop-color="{col}" stop-opacity=".3"/></linearGradient></defs>'
+                      f'<polygon points="{x(0):.1f},{y(0):.1f} {line} {x(len(days)):.1f},{y(0):.1f}" fill="url(#f)"/>'
+                      f'{axis}<line x2="822" y1="{y(0):.1f}" y2="{y(0):.1f}" stroke="#fff" stroke-width="2" stroke-dasharray="4 8"/>'
+                      f'<polyline points="{line}" fill="none" stroke="{col}" stroke-width="5" stroke-linejoin="round"/>'
+                      f'<circle cx="{x(len(days)):.1f}" cy="{y(total):.1f}" r="10" fill="{col}"/>{dates}')
 
 
 def table(rows, y, height, left):
@@ -286,27 +308,22 @@ def table(rows, y, height, left):
     return x
 
 
-def sectors(stocks, logos):
-    """업종이 3개까지면 업종별로 묶고, 더 많으면 종목 옆에 업종을 적는다."""
-    groups, x = {}, rule(468, True)
-    for sector, *stock in stocks:
-        groups.setdefault(sector, []).append(stock)
-    flat = len(groups) > 3
-    if flat:
-        groups = {"": [[*stock, sector] for sector, *stock in stocks]}
-    head, y = 0 if flat else 42, 470 if flat else 492
-    row = 134 if flat else min(120, (840 - 80 * len(groups)) // 6)
-    for i, (sector, items) in enumerate(groups.items()):
-        if not flat:
-            x += (rule(y - 20, True) if i else "") + box(80, y, 920, 40, p(esc(sector), 29, 700, GOLD))
-        for j, (name, code, pct, *tag) in enumerate(items):
+def stock_list(stocks, logos, mixed):
+    """주도 섹터 = 업종별 묶음. 종목 강약(mixed) = 강세·약세로 나누고 이름 아래에 이유."""
+    groups, y, x = {}, 492, rule(468, True)
+    for tag, *stock in sorted(stocks, key=lambda s: s[3][0] == "-") if mixed else stocks:
+        groups.setdefault(("약세" if stock[2][0] == "-" else "강세") if mixed else tag, []).append((*stock, tag if mixed else ""))
+    row = min(120, (840 - 80 * len(groups)) // 6)
+    for i, (head, items) in enumerate(groups.items()):
+        x += (rule(y - 20, True) if i else "") + box(80, y, 920, 40, p(esc(head), 29, 700, GOLD))
+        for j, (name, code, pct, why) in enumerate(items):
             icon = (f'<img src="{logos[code]}" style="width:58px;height:58px;border-radius:50%">' if logos.get(code) else
                     f'<i style="width:58px;height:58px;border-radius:50%;background:{CREAM};color:{NAVY};font:700 28px/58px SUIT;text-align:center">{esc(name[0])}</i>')
-            label = f'<span style="margin-left:18px;font-size:27px;font-weight:700;color:{GOLD}">{esc(tag[0])}</span>' if tag else ""
-            x += box(80, y + head + j * row, 920, row, f'{icon}<span style="margin-left:22px;font-size:36px;font-weight:600">{esc(name)}</span>{label}'
-                     f'<b style="margin-left:auto;font-size:41px;color:{color(pct)}">{minus(pct)}</b>',
+            x += box(80, y + 42 + j * row, 920, row, f'{icon}<div style="margin-left:22px">{p(esc(name), 36, 600)}'
+                     + (p(minus(why), 28, 500, DIM, "margin-top:2px") if why else "") +
+                     f'</div><b style="margin-left:auto;font-size:41px;color:{color(pct)}">{minus(pct)}</b>',
                      "display:flex;align-items:center;" + (f"border-top:2px solid {LINE}" if j else ""))
-        y += head + row * len(items) + 38
+        y += 42 + row * len(items) + 38
     return x
 
 
@@ -314,8 +331,10 @@ def pages(day, card, numbers, flows, k, bars, logos, foreign):
     photo = lambda key, default: card["사진"].get(key, default)
     out = [base(day, photo("표지", "표지"), "국장 마감", card["표지"], 1000, True) + box(0, 520, 1080, 520, index_line(k))
            + three([(n, *numbers[n]) for n in ("코스피", "코스닥", "원·달러")], 1096),
-           base(day, photo("수급", "수급"), "코스피 수급", card["수급"]) + box(80, 520, 920, 740, flow_bars(flows)),
-           base(day, photo("섹터", "여의도"), "주도 섹터", card["섹터"]) + sectors(card["종목"], logos)]
+           base(day, photo("수급", "수급"), "코스피 수급", card["수급"]) + box(80, 520, 920, 740, flow_bars(flows))]
+    for key, kicker in (("섹터", "주도 섹터"), ("강약", "종목 강약")):
+        if key in card:
+            out.append(base(day, photo(key, "여의도"), kicker, card[key]) + stock_list(card["종목"], logos, key == "강약"))
     if "이벤트" in card:
         name, code = card["이벤트종목"]
         b = bars[code]
@@ -330,9 +349,11 @@ def pages(day, card, numbers, flows, k, bars, logos, foreign):
              'stroke-linejoin="round" style="margin-top:44px"><path d="M14 20H106M92 7l14 13-14 13"/></svg>')
     reasons = [(n, card[n]) for n in ("상승 요인", "하락 요인", "지수 방어") if n in card]
     top, first, height = (470, 1292 - 84 * len(reasons), 84) if foreign else (504, 770, 150)
-    chart = (box(80, 672, 920, 40, p("외국인 코스피 순매수, 최근 10거래일", 29, 500, DIM))
-             + box(80, 666, 920, 46, p(f"{day.day}일 {minus(flows[2][2])}", 34, 700, color(flows[2][2]), "text-align:right"))
-             + box(80, 712, 920, first - 742, foreign_bars(foreign, first - 742))) if foreign else ""
+    chart = ""
+    if foreign:
+        total, line = foreign_line(foreign, first - 742)
+        chart = (box(80, 672, 920, 40, p("외국인 코스피 누적 순매수, 최근 20거래일", 29, 500, DIM))
+                 + box(80, 666, 920, 46, p(minus(won(total)), 34, 700, color(won(total)), "text-align:right")) + box(80, 712, 920, first - 742, line))
     out.append(base(day, photo("시황", "여의도"), "마감 시황", card["시황"]) + chart
                + box(180, top, 720, 190, '<div style="display:grid;grid-template-columns:1fr 120px 1fr;align-items:center;text-align:center">'
                      + side("코스피 장중 고점", f"{k['high']:,.2f}", high) + arrow + side("코스피 마감", *numbers["코스피"]) + "</div>")
