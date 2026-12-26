@@ -1,0 +1,22 @@
+name: 카드 시험
+
+# 손으로만 돌린다. 24일 글로 카드를 그려 보고 파일로만 남긴다. 어디에도 게시하지 않고 비밀값도 안 쓴다.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: python3 card.py 시험/본문.txt 시험/카드문구.txt 2026-12-24 out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cards
+          path: out
+          retention-days: 7
