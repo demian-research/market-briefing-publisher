@@ -1,20 +1,21 @@
 """가짜 노션으로 돌리는 시험 (인터넷 안 씀). 실행: python -m unittest test_card_run"""
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 import card
 import card_run
+import card_weekly
 import post
 
 NOW = datetime(2026, 12, 28, 15, 50, tzinfo=post.KST)
 
 
 def row(**v):
-    v = {"published_at": "2026-12-28T15:40:00+09:00", "card_bullets": "표지 | 가 | 나", "card_images": "", "card_status": "", **v}
+    v = {"published_at": "2026-12-28T15:40:00+09:00", "card_bullets": "표지 | 가 | 나", "card_images": "", "card_status": "", "type": "kr_close", **v}
     text = lambda s: {"type": "rich_text", "rich_text": [{"plain_text": s}] if s else []}
     return {"id": "row-000001", "properties": {
-        "published_at": {"type": "date", "date": {"start": v["published_at"]}}, "card_bullets": text(v["card_bullets"]),
+        "type": {"type": "select", "select": {"name": v["type"]}}, "published_at": {"type": "date", "date": {"start": v["published_at"]}}, "card_bullets": text(v["card_bullets"]),
         "card_images": text(v["card_images"]), "card_status": {"type": "select", "select": {"name": v["card_status"]} if v["card_status"] else None}}}
 
 
@@ -30,6 +31,16 @@ class Test(unittest.TestCase):
         self.assertEqual((work["day"], work["body"]), ("2026-12-28", "지수\n코스피 1"))
         self.assertIsNone(look(card_images=f"https://x/20261228-{work['key']}/1.jpg", card_status="review"))
         self.assertIsNone(look(card_images=f"https://x/20261228-{work['key']}/1.jpg", card_status="approved"))
+
+    def test_each_type_has_its_own_cards(self):
+        self.assertEqual(look()["type"], "kr_close")
+        self.assertEqual(look(type="weekly")["type"], "weekly")
+        self.assertIs(card_run.KINDS["weekly"], card_weekly)
+
+    def test_week_of(self):
+        days = [date(2026, 12, d) for d in (17, 18, 21, 22, 23, 24)]
+        for written in (date(2026, 12, 24), date(2026, 12, 26), date(2026, 12, 27), date(2026, 12, 28), date(2026, 12, 29)):
+            self.assertEqual(card_weekly.week_of(written, [*days, date(2026, 12, 28)]), (days[2:], days[1]))
 
     def test_changed_text_or_body_is_drawn_again(self):
         old = f"https://x/20261228-{look()['key']}/1.jpg"

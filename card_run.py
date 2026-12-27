@@ -16,8 +16,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import card
+import card_weekly
 import post
 
+KINDS = {"kr_close": card, "weekly": card_weekly}  # 카드를 그리는 글 종류
 WORK, RESULT, OUT = Path("card_work.json"), Path("card_result.json"), Path("card_out")
 DAYS = timedelta(days=3)      # 이보다 오래된 글은 안 그린다
 RETRY = timedelta(hours=2)    # 시세가 늦게 뜰 수 있어 이동안은 다시 해 본다
@@ -35,7 +37,7 @@ def needs_drawing(key, images, state, age):
 def check(now):
     query = "&".join(f"filter_properties={c}" for c in COLUMNS)
     rows = post.notion_list("POST", f"/data_sources/{post.cfg['NOTION_DATA_SOURCE_ID']}/query?{query}", {
-        "filter": {"and": [{"property": "type", "select": {"equals": "kr_close"}},
+        "filter": {"and": [{"or": [{"property": "type", "select": {"equals": k}} for k in KINDS]},
                            {"property": "status", "select": {"does_not_equal": "draft"}},
                            {"property": "card_bullets", "rich_text": {"is_not_empty": True}},
                            {"property": "published_at", "date": {"on_or_after": (now - DAYS).isoformat()}}]},
@@ -51,7 +53,7 @@ def check(now):
         key = hashlib.sha256(f"{when.date()}\n{body}\n{text}".encode()).hexdigest()[:10]
         images = post.value(row, "card_images")
         if needs_drawing(key, images, post.value(row, "card_status"), now - when):
-            return {"id": row["id"], "key": key, "day": f"{when:%Y-%m-%d}", "body": body, "text": text, "images": images}
+            return {"id": row["id"], "type": post.value(row, "type"), "key": key, "day": f"{when:%Y-%m-%d}", "body": body, "text": text, "images": images}
     return None
 
 
@@ -99,7 +101,7 @@ def main(step):
         tell("work", bool(work))
     elif step == "build":
         work = load(WORK)
-        result = attempt(work, lambda: {"html": card.build(work["body"], work["text"], datetime.strptime(work["day"], "%Y-%m-%d").date())})
+        result = attempt(work, lambda: {"html": KINDS[work["type"]].build(work["body"], work["text"], datetime.strptime(work["day"], "%Y-%m-%d").date())})
         save(RESULT, result)
         tell("built", result["ok"])
     elif step == "draw":

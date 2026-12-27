@@ -79,6 +79,10 @@ def read_numbers(body):
         if not m:
             raise Stop(f"[본문] {name} 숫자를 못 찾음")
         found[name] = (m[1], m[2])
+    return found, read_flows(body)
+
+
+def read_flows(body):
     flows = []
     for name in ("기관", "개인", "외국인"):  # 처음 나오는 것이 코스피
         m = re.search(rf"^{name}[ |]+([+-](?:(\d+)조 ?)?(?:([\d,]+)억)?)", body, re.M)
@@ -86,7 +90,7 @@ def read_numbers(body):
             raise Stop(f"[본문] 코스피 {name} 수급을 못 찾음")
         amount = int(m[2] or 0) * 10000 + int((m[3] or "0").replace(",", ""))
         flows.append((name, -amount if m[1][0] == "-" else amount, m[1]))
-    return found, flows
+    return flows
 
 
 # ── 시세 ─────────────────────────────────────────────
@@ -198,7 +202,7 @@ def base(day, photo, kicker, title, height=620, cover=False):
     x += box(80, 60, 50, 50, f'<div style="width:50px;height:50px;border-radius:50%;border:2px solid {GOLD};padding:3px">'
              f'<i style="display:block;width:40px;height:40px;border-radius:50%;overflow:hidden">{LOGO}</i></div>')
     x += box(144, 60, 400, 50, p("데미안 리서치", 29, 700, "#fff", "line-height:50px"))
-    x += box(700, 60, 300, 50, p(f"{day:%Y.%m.%d}", 26, 500, DIM, "line-height:50px;text-align:right"))
+    x += box(700, 60, 300, 50, p(day if isinstance(day, str) else f"{day:%Y.%m.%d}", 26, 500, DIM, "line-height:50px;text-align:right"))
     head = "<br>".join(map(minus, title))
     if kicker:
         x += box(80, 196, 920, 40, p(kicker, 29, 700, GOLD, "text-align:center"))
@@ -234,7 +238,7 @@ def index_line(k):
                f'<text x="138" y="484">전일 종가 {prev:,.2f}</text>')
 
 
-def flow_bars(flows):
+def flow_bars(flows, size=42):
     up, down = max([v for _, v, _ in flows] + [0]), max([-v for _, v, _ in flows] + [0])
     k = 550 / (up + down or 1)
     zero, x = 70 + up * k, ""
@@ -242,7 +246,7 @@ def flow_bars(flows):
         cx, h, col = 920 * (i + .5) / 3, abs(v) * k, color(label)
         top = zero - h if v > 0 else zero
         x += f'<rect x="{cx - 66:.0f}" y="{top:.0f}" width="132" height="{h:.0f}" fill="{col}"/>'
-        x += (f'<text x="{cx:.0f}" y="{top - 18 if v > 0 else top + h + 46:.0f}" text-anchor="middle" font-size="42" '
+        x += (f'<text x="{cx:.0f}" y="{top - 18 if v > 0 else top + h + 46:.0f}" text-anchor="middle" font-size="{size}" '
               f'font-weight="700" letter-spacing="-1.6" fill="{col}">{minus(label)}</text>')
         x += (f'<text x="{cx:.0f}" y="{zero + 40 if v > 0 else zero - 18:.0f}" text-anchor="middle" font-weight="600" '
               f'fill="#fff">{name}</text>')
@@ -308,7 +312,7 @@ def table(rows, y, height, left):
     return x
 
 
-def stock_list(stocks, logos, mixed):
+def stock_list(stocks, logos, mixed, size=41):
     """주도 섹터 = 업종별 묶음. 종목 강약(mixed) = 강세·약세로 나누고 이름 아래에 이유."""
     groups, y, x = {}, 492, rule(468, True)
     for tag, *stock in sorted(stocks, key=lambda s: s[3][0] == "-") if mixed else stocks:
@@ -321,10 +325,22 @@ def stock_list(stocks, logos, mixed):
                     f'<i style="width:58px;height:58px;border-radius:50%;background:{CREAM};color:{NAVY};font:700 28px/58px SUIT;text-align:center">{esc(name[0])}</i>')
             x += box(80, y + 42 + j * row, 920, row, f'{icon}<div style="margin-left:22px">{p(esc(name), 36, 600)}'
                      + (p(minus(why), 28, 500, DIM, "margin-top:2px") if why else "") +
-                     f'</div><b style="margin-left:auto;font-size:41px;color:{color(pct)}">{minus(pct)}</b>',
+                     f'</div><b style="margin-left:auto;font-size:{size}px;color:{color(pct)}">{minus(pct)}</b>',
                      "display:flex;align-items:center;" + (f"border-top:2px solid {LINE}" if j else ""))
         y += 42 + row * len(items) + 38
     return x
+
+
+def closing(day, title, rows, point):
+    """마지막 장: 일정 + 관전 포인트"""
+    ink = "text-align:center"
+    links = "".join(f'<span>{a}<b style="color:{NAVY};margin-left:14px">{b}</b></span>' for a, b in
+                    (("텔레그램", "t.me/demianresearch"), ("블로그", "blog.naver.com/demian_research")))
+    return (base(day, "일정", "", [title], 400) + table(rows, 346, 106, 250)
+            + box(0, 1030, 1080, 320, "", f"background:{CREAM}") + box(80, 1072, 920, 40, p("관전 포인트", 29, 700, "#7E560A", ink))
+            + box(80, 1124, 920, 70, p(minus(point), 48, 700, NAVY, ink + ";letter-spacing:-.03em"))
+            + box(80, 1222, 920, 2, "", "background:rgba(18,32,58,.18)")
+            + box(80, 1248, 920, 44, f'<div style="display:flex;justify-content:space-between;font-size:27px;font-weight:500;color:#5D6677">{links}</div>'))
 
 
 def pages(day, card, numbers, flows, k, bars, logos, foreign):
@@ -358,14 +374,7 @@ def pages(day, card, numbers, flows, k, bars, logos, foreign):
                + box(180, top, 720, 190, '<div style="display:grid;grid-template-columns:1fr 120px 1fr;align-items:center;text-align:center">'
                      + side("코스피 장중 고점", f"{k['high']:,.2f}", high) + arrow + side("코스피 마감", *numbers["코스피"]) + "</div>")
                + table(reasons, first, height, 210) + (rule(first + height * len(reasons)) if reasons else ""))
-    ink = "text-align:center"
-    links = "".join(f'<span>{a}<b style="color:{NAVY};margin-left:14px">{b}</b></span>' for a, b in
-                    (("텔레그램", "t.me/demianresearch"), ("블로그", "blog.naver.com/demian_research")))
-    out.append(base(day, "일정", "", ["주요 일정"], 400) + table(card["일정"], 346, 106, 250)
-               + box(0, 1030, 1080, 320, "", f"background:{CREAM}") + box(80, 1072, 920, 40, p("관전 포인트", 29, 700, "#7E560A", ink))
-               + box(80, 1124, 920, 70, p(minus(card["관전 포인트"]), 48, 700, NAVY, ink + ";letter-spacing:-.03em"))
-               + box(80, 1222, 920, 2, "", "background:rgba(18,32,58,.18)")
-               + box(80, 1248, 920, 44, f'<div style="display:flex;justify-content:space-between;font-size:27px;font-weight:500;color:#5D6677">{links}</div>'))
+    out.append(closing(day, "주요 일정", card["일정"], card["관전 포인트"]))
     return out
 
 
