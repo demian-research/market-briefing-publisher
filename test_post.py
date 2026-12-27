@@ -90,6 +90,11 @@ class PostTest(unittest.TestCase):
         self.assertEqual((f.rows["row0"]["status"], f.rows["row0"]["telegram_message_id"]), ("done", "101/1"))
         self.assertEqual(f.sent[0], "<b>12월 23일 국장 마감</b>\n\n<b>요약</b>\n· 하나\n· 둘")
 
+    def test_카드_문구는_텔레그램_게시를_막지_않음(self):
+        for bullets in ("", "표지 | 가 | 나\n" * 9):
+            f = Fake({"type": "event_alert", "card_bullets": bullets})
+            self.assertEqual((self.go(f), len(f.sent)), (0, 1))
+
     def test_draft_는_안_나감(self):
         f = Fake({"status": "draft"}, {"status": "failed"})
         self.go(f)
@@ -99,7 +104,7 @@ class PostTest(unittest.TestCase):
         bad = [{"type": "lecture_note"}, {"source_links": ""}, {"source_links": '["https://a.com"]'},
                {"published_at": ""}, {"published_at": "2026-12-23"}, {"published_at": "2026-12-23T15:40:00.000Z"},
                {"published_at": "2026-12-23T03:00:00.000+09:00"},
-               {"card_headline": "가" * 21}, {"type": "event_alert"}, {"market": ""}]
+               {"market": ""}]
         f = Fake(*bad, {})
         self.assertEqual(self.go(f), len(bad))
         self.assertEqual(len(f.sent), 1)

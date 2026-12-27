@@ -16,10 +16,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import card
+import card_event
 import card_weekly
 import post
 
-KINDS = {"kr_close": card, "weekly": card_weekly}  # 카드를 그리는 글 종류
+KINDS = {"kr_close": card, "weekly": card_weekly, "event_alert": card_event}  # 카드를 그리는 글 종류
 WORK, RESULT, OUT = Path("card_work.json"), Path("card_result.json"), Path("card_out")
 DAYS = timedelta(days=3)      # 이보다 오래된 글은 안 그린다
 RETRY = timedelta(hours=2)    # 시세가 늦게 뜰 수 있어 이동안은 다시 해 본다

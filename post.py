@@ -222,12 +222,6 @@ def read_row(row, now):
     if not sources or not all(re.fullmatch(r"https?://\S+", s) for s in sources):
         bad("source_links", "한 줄에 출처 주소(http…) 하나씩, 1개 이상")
 
-    headline, bullets = value(row, "card_headline"), lines(value(row, "card_bullets"))
-    if len(headline) > 20:
-        bad("card_headline", "20자 넘음")
-    if kind == "event_alert" and not (headline and 1 <= len(bullets) <= 5 and bullets[0][0] not in "[{"):
-        bad("card_headline·card_bullets", "카드 제목과, 한 줄에 하나씩 항목 1~5개가 있어야 함")
-
     body = read_body(row["id"])
     text = "\n".join(map(seen, body))
     if not text.strip():

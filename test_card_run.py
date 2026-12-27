@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from unittest import mock
 
 import card
+import card_event
 import card_run
 import card_weekly
 import post
@@ -36,6 +37,18 @@ class Test(unittest.TestCase):
         self.assertEqual(look()["type"], "kr_close")
         self.assertEqual(look(type="weekly")["type"], "weekly")
         self.assertIs(card_run.KINDS["weekly"], card_weekly)
+        self.assertIs(card_run.KINDS[look(type="event_alert")["type"]], card_event)
+
+    def test_event_numbers_must_be_in_the_body(self):
+        text = ("표지 | 가 | 나\n장 | 전망 | 중앙값 3.50% | 나\n점 | 3.25% | 6 | 현재\n점 | 3.50% | 8\n일정 | 31일 (목) | 08:00 물가\n관전 포인트 | 다")
+        day = date(2026, 12, 27)
+        self.assertEqual(len(card_event.build("3.25% 6개·3.50% 8개", text, day)), 3)
+        for body in ("3.25% 6개·3.50% 7개", "3.25% 6개·3.75% 8개", "3.25% 6개·13.50% 8개"):
+            with self.assertRaisesRegex(card.Stop, "본문과 다름"):
+                card_event.build(body, text, day)
+        for old, new in (("점 | 3.25% | 6 | 현재\n", ""), ("| 8", "| 여덟"), ("표지 | 가", "표지 | " + "가" * 17), ("장 |", "모름 |")):
+            with self.assertRaisesRegex(card.Stop, "카드 문구"):
+                card_event.build("3.25% 6개·3.50% 8개", text.replace(old, new), day)
 
     def test_week_of(self):
         days = [date(2026, 12, d) for d in (17, 18, 21, 22, 23, 24)]
