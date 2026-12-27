@@ -17,14 +17,15 @@ from pathlib import Path
 
 import card
 import card_event
+import card_us
 import card_weekly
 import post
 
-KINDS = {"kr_close": card, "weekly": card_weekly, "event_alert": card_event}  # 카드를 그리는 글 종류
+KINDS = {"kr_close": card, "us_close": card_us, "weekly": card_weekly, "event_alert": card_event}  # 카드를 그리는 글 종류
 WORK, RESULT, OUT = Path("card_work.json"), Path("card_result.json"), Path("card_out")
 DAYS = timedelta(days=3)      # 이보다 오래된 글은 안 그린다
 RETRY = timedelta(hours=2)    # 시세가 늦게 뜰 수 있어 이동안은 다시 해 본다
-COLUMNS = ("type", "status", "published_at", "card_bullets", "card_images", "card_status")
+COLUMNS = ("title", "type", "status", "published_at", "card_bullets", "card_images", "card_status")
 
 
 def needs_drawing(key, images, state, age):
@@ -50,6 +51,8 @@ def check(now):
         except post.Stop as e:
             print(f"{row['id'][-6:]} 건너뜀: {e}")
             continue
+        if post.value(row, "type") == "event_alert":
+            body = f"{post.value(row, 'title')}\n{body}"  # 표지에 쓸 이벤트 이름
         text = post.value(row, "card_bullets")
         key = hashlib.sha256(f"{when.date()}\n{body}\n{text}".encode()).hexdigest()[:10]
         images = post.value(row, "card_images")

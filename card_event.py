@@ -1,7 +1,7 @@
-"""뮤즈가 노션에 쓴 주요 이벤트 글(본문 + card_bullets)로 인스타 카드 3~9장을 그린다. 디자인 부품은 card.py 것.
+"""뮤즈가 노션에 쓴 주요 이벤트 글(본문 + card_bullets)로 인스타 카드 3~10장을 그린다. 디자인 부품은 card.py 것.
 
 python card_event.py 본문.txt 카드문구.txt 2026-12-27(글 쓴 날) 결과폴더
-표지와 마지막 장은 늘 있고, 가운데 '장'은 뮤즈가 글에 맞는 모양(문구·점·막대·그래프·표·영향·주가)을 고른다.
+본문 첫 줄 = 글 제목(표지에 이벤트 이름으로 들어감). 표지와 마지막 장은 늘 있고, 가운데 '장'은 뮤즈가 글에 맞는 모양(문구·점·막대·그래프·표·영향·주가)을 고른다.
 카드의 숫자는 본문에 있는 것이어야 한다. 주가는 야후 시세로 그린다.
 """
 import re
@@ -100,16 +100,21 @@ def shape(s, cover):
             return "계단의 때는 2026.7 처럼"
 
 
-def check(card, text, body):
-    """카드에 쓴 숫자가 본문에도 있는지. 그래프의 지난 값은 본문에 없어도 된다."""
+def not_in_body(text, body, skip):
+    """카드 문구의 숫자 중 본문에 없는 것. skip 으로 시작하는 줄은 안 본다."""
     clean = lambda s: s.replace("\u3000", " ").replace("−", "-")
     unit = r"(?<![\d.,])([+-]?)(\d[\d,]*(?:\.\d+)?)\s*(%p|%|bp|원|달러|조|억|만|배)"
-    have, plain = {("".join(m[1:]), m[0]) for m in re.findall(unit, clean(body))}, set(re.findall(r"\d[\d,]*(?:\.\d+)?", body))
-    wrong = []
+    have, wrong = {("".join(m[1:]), m[0]) for m in re.findall(unit, clean(body))}, []
     for line in clean(text).splitlines():
-        for sign, n, u in re.findall(unit, "" if line.strip().startswith(("값", "일정")) else line):
+        for sign, n, u in re.findall(unit, "" if line.strip().startswith(skip) else line):
             if not any(k == n + u and (s == sign or not s or not sign) for k, s in have):
                 wrong.append(sign + n + u)
+    return wrong
+
+
+def check(card, text, body):
+    """카드에 쓴 숫자가 본문에도 있는지. 그래프의 지난 값은 본문에 없어도 된다."""
+    wrong, plain = not_in_body(text, body, ("값", "일정")), set(re.findall(r"\d[\d,]*(?:\.\d+)?", body))
     for s in [card["표지"], *card["장"]]:
         for value in [v[1] for v in s.get("점", [])] + [a for v in s.get("막대", []) for a in v[1:]] + [v[1] for v in s.get("값", [])[-1:]]:
             n = re.findall(r"\d[\d,]*(?:\.\d+)?", value)[-1]
@@ -285,9 +290,12 @@ def build(body, card_text, day):
     card = read_card_text(card_text)
     check(card, card_text, body)
     stocks = {code: stock(name, code, day) for s in card["장"] for name, code in s.get("주가", [])}
-    cover = card["표지"]
-    out = [base(day, cover["사진"], cover["이름"], cover["제목"], 1000 if "그래프" in cover else 1350, True)
-           + (graph(*cover["그래프"][0], cover["값"], day) if "그래프" in cover else "") + (numbers(cover["수치"]) if "수치" in cover else "")]
+    cover, name = card["표지"], re.sub(r"\s*\([^()]*\)\s*$", "", body.strip().splitlines()[0])
+    out = [c.cover("event_alert", day, cover["제목"], name)]
+    if "그래프" in cover or "수치" in cover:
+        out.append(
+            base(day, cover["사진"], cover["이름"], cover["제목"], 1000 if "그래프" in cover else 1350, True)
+            + (graph(*cover["그래프"][0], cover["값"], day) if "그래프" in cover else "") + (numbers(cover["수치"]) if "수치" in cover else ""))
     out += [base(day, s["사진"], s["이름"], s["제목"]) + draw_one(s, day, stocks) for s in card["장"]]
     return [*out, c.closing(day, "주요 일정", card["일정"], card["관전 포인트"])]
 

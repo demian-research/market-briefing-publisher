@@ -1,4 +1,4 @@
-"""뮤즈가 노션에 쓴 주간 글(본문 + card_bullets)로 인스타 카드 5~8장을 그린다. 디자인 부품은 card.py 것.
+"""뮤즈가 노션에 쓴 주간 글(본문 + card_bullets)로 인스타 카드 6~9장을 그린다. 디자인 부품은 card.py 것.
 
 python card_weekly.py 본문.txt 카드문구.txt 2026-12-26(글 쓴 날) 결과폴더
 지수·종목 숫자는 네이버·야후 시세와 맞춰 보고, 다르면 Stop 으로 멈춘다. 미국은 오름 초록, 내림 빨강.
@@ -204,7 +204,8 @@ def pages(card, numbers, flows, k, logos):
     first, last = k["week"][0], k["week"][-1]
     span = f"{first:%Y.%m.%d} – {last:%m.%d}"
     page = lambda key, kicker, photo: base(span, card["사진"].get(key, photo), kicker, card[key])
-    out = [base(span, card["사진"].get("표지", "표지"), "주간 시황", card["표지"], 1000, True) + box(0, 490, 1080, 590, week_line(k))
+    out = [c.cover("weekly", span, card["표지"]),
+           base(span, card["사진"].get("표지", "표지"), "주간 시황", card["표지"], 1000, True) + box(0, 490, 1080, 590, week_line(k))
            + c.three([(n, *numbers[n]) for n in ("코스피", "코스닥", "원·달러")], 1120, 36),
            page("수급", "코스피 주간 수급", "수급") + box(80, 520, 920, 740, c.flow_bars(flows, 36)),
            page("국내", "국내 증시", "여의도") + two_markets(k, numbers)]

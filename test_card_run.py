@@ -6,6 +6,7 @@ from unittest import mock
 import card
 import card_event
 import card_run
+import card_us
 import card_weekly
 import post
 
@@ -16,6 +17,7 @@ def row(**v):
     v = {"published_at": "2026-12-28T15:40:00+09:00", "card_bullets": "표지 | 가 | 나", "card_images": "", "card_status": "", "type": "kr_close", **v}
     text = lambda s: {"type": "rich_text", "rich_text": [{"plain_text": s}] if s else []}
     return {"id": "row-000001", "properties": {
+        "title": {"type": "title", "title": [{"plain_text": "한은 운영방향 (12/27)"}]},
         "type": {"type": "select", "select": {"name": v["type"]}}, "published_at": {"type": "date", "date": {"start": v["published_at"]}}, "card_bullets": text(v["card_bullets"]),
         "card_images": text(v["card_images"]), "card_status": {"type": "select", "select": {"name": v["card_status"]} if v["card_status"] else None}}}
 
@@ -38,11 +40,45 @@ class Test(unittest.TestCase):
         self.assertEqual(look(type="weekly")["type"], "weekly")
         self.assertIs(card_run.KINDS["weekly"], card_weekly)
         self.assertIs(card_run.KINDS[look(type="event_alert")["type"]], card_event)
+        self.assertIs(card_run.KINDS[look(type="us_close")["type"]], card_us)
+        self.assertEqual(set(card.COVERS), set(card_run.KINDS))
+
+    def test_only_event_gets_its_title_for_the_cover(self):
+        self.assertEqual(look(type="event_alert")["body"].splitlines()[0], "한은 운영방향 (12/27)")
+        self.assertEqual(look(type="us_close")["body"], "지수\n코스피 1")
+
+    def test_us_text_and_numbers(self):
+        text = ("표지 | 가 | 나\n업종 | 가 | 나\n지표 | 유가 2.00% 상승 | 5%대 유지\n영향 | 가 | 나\n관전 포인트 | 다\n일정 | 25일 (금) | 휴장\n"
+                + "한국영향 | 반도체 | 부담 | -4.57% | 부담\n" * 3)
+        body = "다우　100.00　🔴 -1.00%\nS&P 500　100.00　🔴 -1.00%\n나스닥　100.00　🔴 -1.00%\n필라델피아 반도체　100.00　🔴 -4.57%"
+        numbers = card_us.read_numbers(body)
+        data = {s: [100, 102] for s in (*card_us.SECTORS, *card_us.MACRO.values())} | {"^TNX": [5.0, 5.01]}
+        data |= {s: [100 / (1 + float(numbers[n][1][:-1]) / 100), 100] for n, s in card_us.INDEX.items()}
+        parsed = card_us.read_card_text(text)
+        card_us.check(parsed, text, body, numbers, data)
+        with self.assertRaisesRegex(card.Stop, "본문과 다름.*2.50%"):
+            card_us.check(parsed, text.replace("2.00%", "2.50%"), body, numbers, data)
+        with self.assertRaisesRegex(card.Stop, "숫자 확인.*나스닥"):
+            card_us.check(parsed, text, body, numbers, data | {"^IXIC": [100, 101]})
+        for old, new in (("업종 | 가 | 나\n", ""), ("표지 | 가", "표지 | " + "가" * 17), ("| 부담\n", "| 나쁨\n"), ("지표 |", "강약 | 가 | 나\n지표 |")):
+            with self.assertRaisesRegex(card.Stop, "카드 문구"):
+                card_us.read_card_text(text.replace(old, new))
+        with self.assertRaisesRegex(card.Stop, "본문.*나스닥"):
+            card_us.read_numbers(body.replace("나스닥", "나스"))
+
+    def test_us_day_is_the_session_before_the_korean_date(self):
+        days = [date(2026, 12, d) for d in (22, 23, 24)]
+        fake = lambda symbol, *step: [(d, 1.0) for d in days for _ in range(40 if step else 1)]
+        with mock.patch.object(card_us, "closes", fake):
+            for written, day in ((date(2026, 12, 23), days[0]), (date(2026, 12, 24), days[1]), (date(2026, 12, 25), days[2]), (date(2026, 12, 27), days[2])):
+                self.assertEqual(card_us.market(written, ["^GSPC", "XLK"])[0], day)
+            with self.assertRaisesRegex(card.Stop, "시세"):
+                card_us.market(date(2026, 12, 28), ["^GSPC", "XLK"])
 
     def test_event_numbers_must_be_in_the_body(self):
         text = ("표지 | 가 | 나\n장 | 전망 | 중앙값 3.50% | 나\n점 | 3.25% | 6 | 현재\n점 | 3.50% | 8\n일정 | 31일 (목) | 08:00 물가\n관전 포인트 | 다")
         day = date(2026, 12, 27)
-        self.assertEqual(len(card_event.build("3.25% 6개·3.50% 8개", text, day)), 3)
+        self.assertEqual(len(card_event.build("3.25% 6개·3.50% 8개", text, day)), 3)  # 그래프가 없으면 새 표지가 첫 장을 대신한다
         for body in ("3.25% 6개·3.50% 7개", "3.25% 6개·3.75% 8개", "3.25% 6개·13.50% 8개"):
             with self.assertRaisesRegex(card.Stop, "본문과 다름"):
                 card_event.build(body, text, day)

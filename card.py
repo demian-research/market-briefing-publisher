@@ -1,4 +1,4 @@
-"""뮤즈가 노션에 쓴 국장 마감 글(본문 + card_bullets)로 인스타 카드 4~6장을 그린다.
+"""뮤즈가 노션에 쓴 국장 마감 글(본문 + card_bullets)로 인스타 카드 5~7장을 그린다.
 
 python card.py 본문.txt 카드문구.txt 2026-12-24 결과폴더
 숫자는 네이버·야후 시세와 맞춰 보고, 다르면 Stop 으로 멈춘다(카드를 만들지 않음).
@@ -209,6 +209,53 @@ def base(day, photo, kicker, title, height=620, cover=False):
     return x + box(80, 248 if kicker else 190, 920, 190 if kicker else 100, f"<h2>{head}</h2>")
 
 
+COVERS = {  # 글 종류: 이름, 사진, 색, 새 아래 그림
+    "kr_close": ("국장 브리핑", "표지", GOLD,
+        '<path d="M252 716C330 712 372 690 396 650H628C652 690 694 712 772 716L752 756H272Z"/>'
+        '<rect x="316" y="776" width="52" height="114" rx="4"/><rect x="656" y="776" width="52" height="114" rx="4"/>'
+        '<rect x="316" y="776" width="392" height="34" rx="4"/><rect x="430" y="776" width="34" height="114" rx="4"/>'
+        '<rect x="560" y="776" width="34" height="114" rx="4"/>'),
+    "us_close": ("미장 브리핑", "금리", "#7FB2E5",
+        '<rect x="292" y="656" width="190" height="116" rx="8"/>'
+        f'<polygon points="387.0,670.0 398.4,700.4 430.7,701.8 405.4,722.0 414.0,753.2 387.0,735.3 360.0,753.2 368.6,722.0 343.3,701.8 375.6,700.4" fill="{NAVY}"/>'
+        '<rect x="500" y="656" width="232" height="26" rx="6"/><rect x="500" y="700" width="232" height="26" rx="6"/>'
+        '<rect x="500" y="744" width="232" height="26" rx="6"/><rect x="292" y="788" width="440" height="26" rx="6"/>'
+        '<rect x="292" y="832" width="440" height="26" rx="6"/>'),
+    "weekly": ("주간 브리핑", "수급", "#86C9A4",
+        '<rect x="292" y="650" width="440" height="236" rx="26"/><rect x="376" y="622" width="30" height="62" rx="15"/>'
+        '<rect x="618" y="622" width="30" height="62" rx="15"/>'
+        f'<rect x="322" y="768" width="60" height="72" rx="10" fill="{NAVY}"/>'
+        f'<rect x="400" y="768" width="60" height="72" rx="10" fill="{NAVY}"/>'
+        f'<rect x="478" y="768" width="60" height="72" rx="10" fill="{NAVY}"/>'
+        f'<rect x="556" y="768" width="60" height="72" rx="10" fill="{NAVY}"/>'
+        f'<rect x="634" y="768" width="60" height="72" rx="10" fill="{NAVY}"/>'),
+    "event_alert": ("주요 이벤트", "여의도", "#EE8E74",
+        '<path d="M330 726H430L620 646V880L430 800H330Z"/><rect x="372" y="800" width="62" height="88" rx="12"/>'
+        '<path d="M668 716A64 64 0 0 1 668 810" fill="none" stroke="currentColor" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M712 676A120 120 0 0 1 712 850" fill="none" stroke="currentColor" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>'),
+}
+BIRD = re.search(r"<g .*?</g>", LOGO, re.S)[0]
+
+
+def cover(kind, day, title, event=""):
+    """맨 앞 표지. event = 주요 이벤트 이름(길면 두 줄)."""
+    name, photo, col, icon = COVERS[kind]
+    x = base("", photo, "", [""], 1350, True) + box(430, 190, 220, 260, '<svg viewBox="190 130 644 762" width="220" height="260">'
+        + BIRD.replace(GOLD, col) + f'<g fill="{col}" color="{col}">{icon}</g></svg>')
+    x += box(80, 470, 920, 160, p(name, 120, 800, col, "text-align:center;letter-spacing:-.05em"))
+    x += box(80, 646, 920, 50, p(day if isinstance(day, str) else f"{day:%Y.%m.%d}", 36, 600, "#D5DCE8", "text-align:center"))
+    if not event:
+        return x + box(80, 1030, 920, 150, f'<h2 style="font-size:50px">{"<br>".join(map(minus, title))}</h2>')
+    width = lambda s: sum(.95 if ch >= "가" else .3 if ch == " " else .65 for ch in s)
+    words, lines = event.split(), [event]
+    if width(event) > 22 and len(words) > 1:
+        lines = min(([" ".join(words[:i]), " ".join(words[i:])] for i in range(1, len(words))), key=lambda v: max(map(width, v)))
+    size = min(48, int(920 / max(map(width, lines))))
+    return x + box(80, 960, 920, 260, "".join(p(minus(s), size, 700, "#fff", "text-align:center;line-height:1.35") for s in lines)
+                   + "".join(p(minus(s), 38, 500, "#D5DCE8", f"text-align:center;line-height:1.4;margin-top:{0 if i else 16}px") for i, s in enumerate(title)),
+                   "display:flex;flex-direction:column;justify-content:flex-end")
+
+
 def three(items, y, size=40):
     """(이름, 큰 숫자, 색) 또는 (이름, 값, 등락)"""
     cells = ""
@@ -345,7 +392,8 @@ def closing(day, title, rows, point):
 
 def pages(day, card, numbers, flows, k, bars, logos, foreign):
     photo = lambda key, default: card["사진"].get(key, default)
-    out = [base(day, photo("표지", "표지"), "국장 마감", card["표지"], 1000, True) + box(0, 520, 1080, 520, index_line(k))
+    out = [cover("kr_close", day, card["표지"]),
+           base(day, photo("표지", "표지"), "국장 마감", card["표지"], 1000, True) + box(0, 520, 1080, 520, index_line(k))
            + three([(n, *numbers[n]) for n in ("코스피", "코스닥", "원·달러")], 1096),
            base(day, photo("수급", "수급"), "코스피 수급", card["수급"]) + box(80, 520, 920, 740, flow_bars(flows))]
     for key, kicker in (("섹터", "주도 섹터"), ("강약", "종목 강약")):
