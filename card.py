@@ -238,22 +238,20 @@ BIRD = re.search(r"<g .*?</g>", LOGO, re.S)[0]
 
 
 def cover(kind, day, title, event=""):
-    """맨 앞 표지. event = 주요 이벤트 이름(길면 두 줄)."""
+    """맨 앞 표지. event = 주요 이벤트 이름. 있으면 글 종류 대신 크게 쓴다(길면 두 줄)."""
     name, photo, col, icon = COVERS[kind]
+    width = lambda s: sum(.95 if ch >= "가" else .3 if ch == " " else .65 for ch in s)
+    words, lines, size = event.split(), [event or name], 120
+    if event:
+        if width(event) > 9.6 and len(words) > 1:
+            lines = min(([" ".join(words[:i]), " ".join(words[i:])] for i in range(1, len(words))), key=lambda v: max(map(width, v)))
+        size = min(104, int(920 / max(map(width, lines))))
     x = base("", photo, "", [""], 1350, True) + box(430, 190, 220, 260, '<svg viewBox="190 130 644 762" width="220" height="260">'
         + BIRD.replace(GOLD, col) + f'<g fill="{col}" color="{col}">{icon}</g></svg>')
-    x += box(80, 470, 920, 160, p(name, 120, 800, col, "text-align:center;letter-spacing:-.05em"))
-    x += box(80, 646, 920, 50, p(day if isinstance(day, str) else f"{day:%Y.%m.%d}", 36, 600, "#D5DCE8", "text-align:center"))
-    if not event:
-        return x + box(80, 1030, 920, 150, f'<h2 style="font-size:50px">{"<br>".join(map(minus, title))}</h2>')
-    width = lambda s: sum(.95 if ch >= "가" else .3 if ch == " " else .65 for ch in s)
-    words, lines = event.split(), [event]
-    if width(event) > 22 and len(words) > 1:
-        lines = min(([" ".join(words[:i]), " ".join(words[i:])] for i in range(1, len(words))), key=lambda v: max(map(width, v)))
-    size = min(48, int(920 / max(map(width, lines))))
-    return x + box(80, 960, 920, 260, "".join(p(minus(s), size, 700, "#fff", "text-align:center;line-height:1.35") for s in lines)
-                   + "".join(p(minus(s), 38, 500, "#D5DCE8", f"text-align:center;line-height:1.4;margin-top:{0 if i else 16}px") for i, s in enumerate(title)),
-                   "display:flex;flex-direction:column;justify-content:flex-end")
+    x += box(80, 482 if event else 470, 920, 160 * len(lines), "".join(p(minus(s), size, 800, col, f"text-align:center;letter-spacing:{'-.025' if event else '-.05'}em") for s in lines))
+    y = (664 if event else 646) + (len(lines) - 1) * int(size * 1.2)
+    x += box(80, y, 920, 50, p(day if isinstance(day, str) else f"{day:%Y.%m.%d}", 36, 600, "#D5DCE8", "text-align:center"))
+    return x + box(80, 1030, 920, 150, f'<h2 style="font-size:50px">{"<br>".join(map(minus, title))}</h2>')
 
 
 def three(items, y, size=40):
